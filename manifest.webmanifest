@@ -1,0 +1,16 @@
+{
+  "name": "Margin notes",
+  "short_name": "Margin",
+  "description": "Handwritten and typed notes, PDF annotation and page templates.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1e3fbf",
+  "theme_color": "#1e3fbf",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
