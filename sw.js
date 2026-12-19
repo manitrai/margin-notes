@@ -1,5 +1,5 @@
 // Margin notes — offline cache. Bump VERSION whenever you change a file so devices pick up the update.
-const VERSION = 'margin-v1';
+const VERSION = 'margin-v2';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/jspdf.umd.min.js'];
 

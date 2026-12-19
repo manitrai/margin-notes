@@ -1,6 +1,6 @@
 # Margin notes: offline app for iPad and Android
 
-A note-taking app for Apple Pencil, S Pen or a keyboard. It imports PDFs, adds pages from preset or imported templates, and exports to PDF.
+A note-taking app for Apple Pencil, S Pen or a keyboard. It imports PDFs, adds pages from preset or imported templates, has shapes (lines, arrows, rectangles, ellipses, triangles, diamonds) and a lasso to move, resize, recolour, duplicate or delete what you've written, and exports to PDF.
 Once installed, it runs **fully offline**, and notes are stored **on the device**.
 
 ## What's in this folder
