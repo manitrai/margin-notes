@@ -114,6 +114,7 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);b
 .selbar svg{width:18px;height:18px}
 .selrs{position:absolute;width:30px;height:30px;min-width:0;min-height:0;padding:0;border-radius:50%;background:#2347d6;color:#fff;pointer-events:auto;touch-action:none;box-shadow:0 0 0 3px #fff;cursor:nwse-resize}
 .selrs svg{width:16px;height:16px}
+.tb.picked{z-index:4}
 .tb.picked textarea{box-shadow:inset 0 0 0 2px rgba(35,71,214,.5)!important}
 .kgrid{display:grid;grid-template-columns:repeat(4,48px);gap:4px}
 .kgrid button{min-width:48px}
@@ -904,7 +905,7 @@ async function showPage(p) {
   renderInk(p);
 }
 function showWait(p, msg) { p.el.querySelector('.wait')?.remove(); p.el.append(h('div', { className: 'wait' }, msg)); }
-function hidePage(p) { if (E.sel?.p === p) clearSel(); if (live.parentNode === p.el && E.act?.p !== p) { live.remove(); live.width = live.height = 0; liveP = null; } p.shown = false; if (p !== E.act?.p && p.cv.width) p.cv.width = p.cv.height = 0; }
+function hidePage(p) { if (E.sel?.p === p && E.act?.tool !== 'move') clearSel(); if (live.parentNode === p.el && E.act?.p !== p) { live.remove(); live.width = live.height = 0; liveP = null; } p.shown = false; if (p !== E.act?.p && p.cv.width) p.cv.width = p.cv.height = 0; }
 async function loadInk(p) {
   if (!p.inkN) { p.strokes = []; return; }
   const docs = await S.list(P.ink(E.nb.id, p.id));
@@ -1038,11 +1039,15 @@ $('#finger').onclick = () => { E.finger = !E.finger; E.fingerByUser = true; pref
 /* ---------------- Undo / redo ---------------- */
 function snap(p) { return { pid: p.id, s: p.strokes, t: clone(p.texts) }; }
 function pushUndo(p) { E.undo.push(snap(p)); if (E.undo.length > 200) E.undo.shift(); E.redo = []; updateUndo(); }
+function pushUndoMulti(ps) { E.undo.push({ multi: ps.map(snap) }); if (E.undo.length > 200) E.undo.shift(); E.redo = []; updateUndo(); }
 function restore(from, to) {
   clearSel();
-  const e = from.pop(); if (!e) return; const p = E.pages.get(e.pid); if (!p) return restore(from, to);
-  to.push(snap(p)); p.strokes = e.s; p.texts = e.t; buildTexts(p); renderInk(p); markDirty(p); updateUndo();
-  const i = E.nb.order.indexOf(p.id); const r = p.el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) gotoPage(i);
+  const e = from.pop(); if (!e) return;
+  const list = (e.multi || [e]).filter(x => E.pages.has(x.pid)); if (!list.length) return restore(from, to);
+  const back = [];
+  for (const x of list) { const p = E.pages.get(x.pid); back.push(snap(p)); p.strokes = x.s; p.texts = x.t; buildTexts(p); renderInk(p); markDirty(p); }
+  to.push(back.length === 1 ? back[0] : { multi: back }); updateUndo();
+  const p = E.pages.get(list[list.length - 1].pid), i = E.nb.order.indexOf(p.id), r = p.el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) gotoPage(i);
 }
 function updateUndo() { $('#undo').disabled = !E.undo.length; $('#redo').disabled = !E.redo.length; }
 $('#undo').onclick = () => restore(E.undo, E.redo);
@@ -1137,7 +1142,7 @@ addEventListener('pointermove', e => {
     const pt = toPt(ev);
     if (a.tool === 'eraser') { eraseAlong(a.last, pt); a.last = pt; }
     else if (a.tool === 'lasso') lassoPt(pt);
-    else if (a.tool === 'move') selPreview(pt[0] - a.start[0], pt[1] - a.start[1], 1);
+    else if (a.tool === 'move') { a.cx = ev.clientX; a.cy = ev.clientY; moveTo(a); }
     else if (a.tool === 'shape') { if (ev === evs[evs.length - 1] || !evs.length) shapeMove(pt); }
     else addPt(pt);
   }
@@ -1147,7 +1152,12 @@ function endStroke(e) {
   E.act = null;
   if (a.tool === 'eraser') return;
   if (a.tool === 'lasso') return endLasso(a);
-  if (a.tool === 'move') { const d = a.d || [0, 0]; if (Math.hypot(d[0], d[1]) > .5) selCommit(d[0], d[1], 1); else selPreview(0, 0, 1); return; }
+  if (a.tool === 'move') {
+    const d = a.d || [0, 0], tp = a.cy != null ? anchorAt(a.cx, a.cy)?.p : null;
+    if (tp && tp !== a.p && Math.hypot(d[0], d[1]) > .5) selToPage(tp, d);
+    else if (Math.hypot(d[0], d[1]) > .5) selCommit(d[0], d[1], 1); else selPreview(0, 0, 1);
+    return;
+  }
   if (a.tool === 'shape') return endShape(a);
   const p = a.p, st = a.st;
   if (!st.pts.length) return;
@@ -1249,6 +1259,36 @@ function selPreview(dx, dy, f) {
   const tf = dx || dy || f !== 1 ? `translate(${dx * k}px,${dy * k}px) scale(${f})` : '';
   s.wrap.style.transformOrigin = `${x0 * k}px ${y0 * k}px`; s.wrap.style.transform = tf;
   for (const box of s.boxes) { const t = s.p.texts.find(x => x.id === box.dataset.id); if (!t) continue; box.style.transformOrigin = `${(x0 - t.x) * k}px ${(y0 - t.y) * k}px`; box.style.transform = tf; }
+}
+function moveTo(a) {
+  a.rect = a.p.el.getBoundingClientRect(); const k = a.rect.width / a.p.w;
+  selPreview((a.cx - a.rect.left) / k - a.start[0], (a.cy - a.rect.top) / k - a.start[1], 1);
+  // Scroll when the Pencil is near the top or bottom of the screen.
+  const sr = $('#scroller').getBoundingClientRect(), edge = 70;
+  const v = a.cy < sr.top + edge ? -(sr.top + edge - a.cy) : a.cy > sr.bottom - edge ? a.cy - (sr.bottom - edge) : 0;
+  a.scrollV = Math.max(-24, Math.min(24, v / 3));
+  if (a.scrollV && !a.scrolling) {
+    a.scrolling = true;
+    const tick = () => { if (E.act !== a || !a.scrollV) { a.scrolling = false; return; } $('#scroller').scrollTop += a.scrollV; moveTo(a); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+}
+// Drop a dragged selection onto another page, keeping it exactly where it was let go.
+async function selToPage(tp, d) {
+  const s = E.sel, sp = s.p;
+  if (!tp.strokes) { try { await loadInk(tp); } catch { toast('That page is still loading — try again.'); selPreview(0, 0, 1); return; } }
+  const sr = sp.el.getBoundingClientRect(), tr = tp.el.getBoundingClientRect();
+  const kS = sr.width / sp.w, kT = tr.width / tp.w, f = kS / kT;
+  const ox = (d[0] * kS + sr.left - tr.left) / kT, oy = (d[1] * kS + sr.top - tr.top) / kT;
+  pushUndoMulti([sp, tp]);
+  const moved = [], mt = [];
+  sp.strokes = sp.strokes.filter(st => { if (!s.set.has(st)) return true; moved.push(xform(st, f, 0, 0, ox, oy)); return false; });
+  sp.texts = sp.texts.filter(t => { if (!s.tids.has(t.id)) return true; mt.push({ ...t, x: +(t.x * f + ox).toFixed(1), y: +(t.y * f + oy).toFixed(1), w: +(t.w * f).toFixed(1), s: +Math.max(6, t.s * f).toFixed(1) }); return false; });
+  tp.strokes = [...tp.strokes, ...moved]; tp.texts = [...tp.texts, ...mt];
+  s.wrap?.remove(); E.sel = null;
+  for (const p of [sp, tp]) { buildTexts(p); renderInk(p); markDirty(p); }
+  if (tp.shown && tp.cv.width) { E.sel = { p: tp, set: new Set(moved), tids: new Set(mt.map(t => t.id)) }; drawSel(); }
+  E.cur = E.nb.order.indexOf(tp.id); updatePageNo();
 }
 function xform(st, f, x0, y0, dx, dy) {
   const X = x => +(x0 + (x - x0) * f + dx).toFixed(2), Y = y => +(y0 + (y - y0) * f + dy).toFixed(2);
@@ -1441,7 +1481,8 @@ function delPage(i) {
   confirmDlg(`Delete page ${i + 1}?`, 'Its handwriting and text will be removed. This cannot be undone.', 'Delete page', async () => {
     const pid = E.nb.order[i], p = E.pages.get(pid);
     E.nb.order.splice(i, 1); io.unobserve(p.el); hidePage(p); E.pages.delete(pid); dirty.delete(p);
-    E.undo = E.undo.filter(u => u.pid !== pid); E.redo = E.redo.filter(u => u.pid !== pid); updateUndo();
+    const keep = u => u.pid !== pid && !u.multi?.some(m => m.pid === pid);
+    E.undo = E.undo.filter(keep); E.redo = E.redo.filter(keep); updateUndo();
     E.cur = Math.min(E.cur, E.nb.order.length - 1);
     renderPageEls(); E.nb.updated = Date.now();
     try { await writeNb(); for (let k = 0; k < Math.max(p.inkN, p.saved.chunks.length); k++) await write(P.ink(E.nb.id, pid) + '/' + k, null); await write(P.page(E.nb.id, pid), null); } catch (e) { storeErr(e); }
